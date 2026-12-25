@@ -110,6 +110,7 @@ export type ANSIDepth = 1 | 4 | 8 | 24;
 declare global {
     namespace NodeJS {
         interface WriteStream {
+            isTTY: boolean;
             getColorDepth: () => ANSIDepth | number;
         }
     }

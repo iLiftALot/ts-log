@@ -1,3 +1,15 @@
+/**
+ * Node.js development logger. Create an instance for everyday use:
+ *
+ *     import { Logger } from "@dev-md/ts-log";
+ *     const logger = new Logger();
+ *     logger.info("Loaded %d records", 12);
+ *     logger.error("Import failed", new Error("Invalid row"));
+ *
+ * Preview every level with `npm run dev` or call
+ * `testLogger({ colors: false })` for plain output. Run `npm test`
+ * for assertions instead. Importing loads dotenv quietly but does not run the demo.
+ */
 import path from "node:path";
 import { formatWithOptions, type InspectOptions } from "node:util";
 
@@ -11,19 +23,22 @@ import { FileURL } from "./url";
 
 config({ quiet: true });
 
+/** Node inspection options apply to this instance only, not global console output. */
 export interface LoggerOptions extends InspectOptions {
-    /** Enable OSC 8 links only when the output terminal is known to support them. */
+    /** Emit VS Code file links on color-enabled TTYs (default true). Disable for unsupported terminals. */
     hyperlinks?: boolean;
 }
 
 /**
- * A versatile logging utility that provides color-coded, timestamped log messages with source information.
- * Supports multiple log levels and adapts its output based on the environment (production or development).
+ * All six levels are silent when NODE_ENV is "production" at construction.
+ * Otherwise each Node message includes local time, level and caller when available.
+ * Inspection defaults to unlimited depth and length; avoid logging secrets.
  *
- * @class Logger
+ * @example
+ * const plain = new Logger({ colors: false, depth: 1, maxArrayLength: 5 });
+ * plain.debug("Queue: %O", { pending: [ 1, 2, 3 ] });
  */
 export class Logger {
-    /** Automatically determine the environment (true if production) */
     private readonly isProduction = process.env.NODE_ENV === "production";
     private readonly DEFAULT_INSPECT_OPTIONS: InspectOptions = {
         showHidden: !this.isProduction,
@@ -33,18 +48,23 @@ export class Logger {
         compact: false,
         sorted: false,
         numericSeparator: true,
-        showProxy: !this.isProduction
+        showProxy: !this.isProduction // Internal structure of Proxy-wrapped objects
     };
 
     private readonly inspectOptions: InspectOptions;
     private readonly hyperlinks: boolean;
 
+    /**
+     * @param options Override inspection and link defaults. Omit colors for per-stream
+     * detection; false disables generated ANSI styling and links, true forces color.
+     */
     constructor(options: LoggerOptions = {}) {
         const { hyperlinks = true, ...inspectOptions } = options;
         this.inspectOptions = { ...this.DEFAULT_INSPECT_OPTIONS, ...inspectOptions };
         this.hyperlinks = hyperlinks;
     }
 
+    /** Resolve prefix and inspection colors for the destination stream. */
     private colorDepth(stream: NodeJS.WriteStream): ANSIDepth {
         if (this.inspectOptions.colors === false) {
             return 1;
@@ -54,16 +74,16 @@ export class Logger {
     }
 
     /**
-     * Helper to generate consistent, color-coded prefixes with timestamps.
+     * Build the prefix directly from the level method to preserve caller stack depth.
      * @param logLevel The log level for which to generate the prefix
-     * @returns A formatted string containing the timestamp, log level, and source information
+     * @returns Timestamp and level, plus a best-effort source label in Node.
      */
     private getPrefix(logLevel: LogLevel): string {
         if (!Object.hasOwn(LOG_LEVEL_APPEARANCE, logLevel)) {
             throw new Error(`Invalid log level: ${logLevel}`);
         }
 
-        const timestamp = new TimeZonedDate().toISOString(3);
+        const timestamp = new TimeZonedDate().toISOString({ fractionalSecondDigits: 3 });
         const levelText = logLevel.toUpperCase();
 
         if (typeof window !== "undefined") {
@@ -120,6 +140,7 @@ export class Logger {
         return `${coloredTimestamp} [${level}]${padding} ${source} -`;
     }
 
+    /** Apply Node format substitutions and inspect remaining arguments together. */
     private formatArgs(
         stream: NodeJS.WriteStream,
         args: unknown[]
@@ -133,6 +154,7 @@ export class Logger {
         );
     }
 
+    /** Write general output to stdout. Pass values directly or start with a format string. */
     log(...args: unknown[]): void {
         if (this.isProduction) {
             return;
@@ -140,6 +162,7 @@ export class Logger {
         console.log(this.getPrefix("log"), this.formatArgs(process.stdout, args));
     }
 
+    /** Inspect diagnostic state on stdout, e.g. `logger.debug("State: %O", state)`. */
     debug(...args: unknown[]): void {
         if (this.isProduction) {
             return;
@@ -147,6 +170,7 @@ export class Logger {
         console.debug(this.getPrefix("debug"), this.formatArgs(process.stdout, args));
     }
 
+    /** Report progress on stdout, e.g. `logger.info("Read %d rows", count)`. */
     info(...args: unknown[]): void {
         if (this.isProduction) {
             return;
@@ -154,6 +178,7 @@ export class Logger {
         console.info(this.getPrefix("info"), this.formatArgs(process.stdout, args));
     }
 
+    /** Report a recoverable issue on stderr. Pass context after the message. */
     warn(...args: unknown[]): void {
         if (this.isProduction) {
             return;
@@ -161,6 +186,7 @@ export class Logger {
         console.warn(this.getPrefix("warn"), this.formatArgs(process.stderr, args));
     }
 
+    /** Write a failure to stderr without throwing. Pass the Error itself to retain its stack. */
     error(...args: unknown[]): void {
         if (this.isProduction) {
             return;
@@ -168,7 +194,11 @@ export class Logger {
         console.error(this.getPrefix("error"), this.formatArgs(process.stderr, args));
     }
 
-    /** Advanced Browser Styling Example (Optional UI flare for frontend developers) */
+    /**
+     * Report completion on stdout via console.log, with CSS styling in a window context.
+     * @param message Required format string, e.g. "Saved %d files".
+     * @param args Substitution values followed by any additional context.
+     */
     success(message: string, ...args: unknown[]): void {
         if (this.isProduction) {
             return;
@@ -188,24 +218,39 @@ export class Logger {
         }
     }
 
-    /** Test method to demonstrate all logging levels */
-    static test(): void {
-        const instance = new Logger();
-        instance.log("This is a log message.");
-        instance.debug("This is a debug message.");
-        instance.info("This is an info message.");
-        instance.warn("This is a warning message.");
-        instance.error("This is an error message.");
-        instance.success("This is a success message.");
+    /**
+     * Preview all six levels using a fresh instance. The warning and error are
+     * simulated; no files are read, no exception is thrown and no assertions run.
+     * @param options Try `{ depth: 0, colors: false }` to compare nested output.
+     */
+    static test(options: LoggerOptions = {}): void {
+        const instance = new Logger(options);
+        const batch = {
+            file: "example.csv",
+            rows: [ { id: 1 }, { id: 2 }, { id: 3 } ],
+            settings: { validation: { strict: true } }
+        };
+
+        instance.log("Starting import:", batch.file);
+        instance.debug("Batch: %O", batch);
+        instance.info("Checking %d rows from %s", batch.rows.length, batch.file);
+        instance.warn("Skipping duplicate row", { row: 2, id: 2 });
+        instance.error("Demo validation failure", new Error("Missing name on row 3"));
+        instance.success("Imported %d of %d rows", 1, batch.rows.length);
     }
 }
 
+/** Shared instance configured at import time. Use new Logger(options) for custom output. */
 const logger = new Logger();
 export default logger;
 
-/** Tests the Logger class by invoking all available logging methods with sample messages. */
-export function testLogger(): void {
-    Logger.test();
+/**
+ * Run the same visual preview as Logger.test(options), without changing the singleton.
+ * @example
+ * testLogger({ colors: true, hyperlinks: false, maxArrayLength: 2 });
+ */
+export function testLogger(options: LoggerOptions = {}): void {
+    Logger.test(options);
 }
 
 if (typeof require !== "undefined" && typeof module !== "undefined" && require.main === module) {

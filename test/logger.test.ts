@@ -12,7 +12,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { getCallerInfo } from "src/caller";
 import { ansiColorDepth, ansiText } from "src/color";
 import { TimeZonedDate } from "src/date";
-import { Logger } from "src/index";
+import { Logger, testLogger } from "src/index";
 import { asPositiveInteger } from "src/types";
 import { FileURL } from "src/url";
 
@@ -113,6 +113,31 @@ test("Logger success formats message and substitutions with Node formatArgs sema
     assert.equal(calls[0]?.[1], "value: 42 / ok");
 });
 
+test("logger preview demonstrates all levels and honors inspection options", () => {
+    withEnv({ NODE_ENV: "development", FORCE_COLOR: "3" }, () => {
+        const { calls } = captureConsole(() => testLogger({ colors: false, depth: 0 }));
+        assert.deepEqual(
+            calls.map(([ prefix ]) => String(prefix).match(/\[([A-Z]+)\]/)?.[1]),
+            [ "LOG", "DEBUG", "INFO", "WARN", "ERROR", "SUCCESS" ]
+        );
+        assert.doesNotMatch(calls.flat().join(" "), /\x1b/);
+        assert.match(String(calls[1]?.[1]), /settings: \[Object\]/);
+        assert.equal(calls[2]?.[1], "Checking 3 rows from example.csv");
+        assert.match(String(calls[4]?.[1]), /Error: Missing name on row 3/);
+        assert.equal(calls[5]?.[1], "Imported 1 of 3 rows");
+    });
+});
+
+test("both preview entry points respect production mode", () => {
+    withEnv({ NODE_ENV: "production" }, () => {
+        const { calls } = captureConsole(() => {
+            Logger.test();
+            testLogger({ colors: true });
+        });
+        assert.deepEqual(calls, []);
+    });
+});
+
 test("production Logger silences every level", () => {
     withEnv({ NODE_ENV: "production" }, () => {
         const logger = new Logger();
@@ -211,15 +236,15 @@ test("FileURL.fromCallerInfo preserves caller metadata", () => {
     assert.equal(file.columnNumber, "6");
 });
 
-test("Logger hyperlinks default off and can be disabled for terminal prefixes", () => {
+test("Logger hyperlinks default on for color TTYs and can be disabled", () => {
     const descriptor = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
     try {
         Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: true });
         withEnv({ FORCE_COLOR: "3", NO_COLOR: undefined, NODE_DISABLE_COLORS: undefined }, () => {
-            const plain = new Logger();
-            const linked = new Logger({ hyperlinks: true });
+            const plain = new Logger({ hyperlinks: false });
+            const linked = new Logger();
             const prefix = () => String(captureConsole(() => linked.log("link")).calls[0]?.[0]);
-            assert.match(String(captureConsole(() => plain.log("plain")).calls[0]?.[0]), /\x1b\]8;;/);
+            assert.doesNotMatch(String(captureConsole(() => plain.log("plain")).calls[0]?.[0]), /\x1b\]8;;/);
             assert.match(prefix(), /\x1b\]8;;vscode:\/\/file\//);
             Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: false });
             assert.doesNotMatch(prefix(), /\x1b\]8;;/);
@@ -294,14 +319,28 @@ test("TimeZonedDate accepts Temporal.ZonedDateTime and explicit-offset ISO input
     assert.throws(() => TimeZonedDate.from("2024-01-15T12:34:56"));
 });
 
+test("TimeZonedDate exposes the selected named zone and preserves it through date operations", () => {
+    const instant = Temporal.ZonedDateTime.from("2024-01-15T17:34:56Z[UTC]");
+    const paris = instant.withTimeZone("Europe/Paris");
+    const date = new TimeZonedDate(instant, paris);
+    assert.equal(date.timeZoneId, "Europe/Paris");
+    assert.equal(date.getHours(), 18);
+    assert.equal(date.add({ days: 1 }).timeZoneId, "Europe/Paris");
+    assert.equal(date.with({ hour: 12 }).timeZoneId, "Europe/Paris");
+    assert.throws(() => new TimeZonedDate(instant, instant.withTimeZone("+01:00")), /Unsupported time zone identifier/);
+});
+
 test("TimeZonedDate add is immutable and performs calendar arithmetic across DST", () => {
     const beforeSpring = TimeZonedDate.from("2024-03-09T17:00:00Z");
     const nextDay = beforeSpring.add({ days: 1 });
-    assert.equal(beforeSpring.toISOString(), "2024-03-09T12:00:00-05:00");
-    assert.equal(nextDay.toISOString(), "2024-03-10T12:00:00-04:00");
+    assert.equal(beforeSpring.toISOString({ smallestUnit: "seconds", offset: "auto" }), "2024-03-09T12:00:00-05:00");
+    assert.equal(nextDay.toISOString({ smallestUnit: "seconds", offset: "auto" }), "2024-03-10T12:00:00-04:00");
     assert.equal(nextDay.getTime() - beforeSpring.getTime(), 23 * 60 * 60 * 1000);
     const beforeFall = TimeZonedDate.from("2024-11-02T16:00:00Z");
-    assert.equal(beforeFall.add({ days: 1 }).toISOString(), "2024-11-03T12:00:00-05:00");
+    assert.equal(
+        beforeFall.add({ days: 1 }).toISOString({ smallestUnit: "seconds", offset: "auto" }),
+        "2024-11-03T12:00:00-05:00"
+    );
     assert.equal(beforeSpring.add({ hours: 24 }).getHours(), 13);
     assert.equal(beforeFall.add({ days: 1 }).getTime() - beforeFall.getTime(), 25 * 60 * 60 * 1000);
 });
@@ -315,11 +354,24 @@ test("TimeZonedDate with rejects DST gaps, folds, and overflow", () => {
 
 test("TimeZonedDate ISO serialization supports precision and preserves nanoseconds", () => {
     const date = TimeZonedDate.from("2024-01-15T17:34:56.123456789Z");
-    assert.equal(date.toISOString(), "2024-01-15T12:34:56.123456789-05:00");
-    assert.equal(date.toISOString(3), "2024-01-15T12:34:56.123-05:00");
+    assert.equal(
+        date.toISOString({ offset: "auto", fractionalSecondDigits: 9 }),
+        "2024-01-15T12:34:56.123456789-05:00"
+    );
+    assert.equal(date.toISOString({ fractionalSecondDigits: 3 }), "2024-01-15T12:34:56.123-05:00");
     assert.match(date.toISOString("auto"), /\.123456789-05:00$/);
     assert.match(date.toUTCISOString("auto"), /\.123456789Z$/);
     assert.equal(Temporal.Instant.from(date.toUTCISOString("auto")).epochNanoseconds, 1705340096123456789n);
+});
+
+test("TimeZonedDate keeps legacy numeric ISO precision and only rounds when requested", () => {
+    const date = TimeZonedDate.from("2024-01-15T17:34:56.1239Z");
+    assert.equal(date.toISOString(3), "2024-01-15T12:34:56.123-05:00");
+    assert.equal(date.toUTCISOString(3), "2024-01-15T17:34:56.123Z");
+    assert.equal(
+        date.toISOString({ fractionalSecondDigits: 3, roundingMode: "halfExpand" }),
+        "2024-01-15T12:34:56.124-05:00"
+    );
 });
 
 test("TimeZonedDate default JSON serialization omits zero milliseconds and prefix uses millisecond precision", () => {
