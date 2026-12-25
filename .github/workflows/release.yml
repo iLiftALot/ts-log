@@ -1,6 +1,9 @@
 name: Release
 
 on:
+  pull_request:
+    branches:
+      - master
   push:
     branches:
       - master
@@ -9,11 +12,28 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-master
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck:test
+      - run: npm test
+      - run: npm pack --dry-run
+
   release:
+    needs: verify
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -23,7 +43,7 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v5
+      - uses: googleapis/release-please-action@v5.0.4
         id: release
         with:
           config-file: release-please-config.json
@@ -42,7 +62,7 @@ jobs:
           ref: ${{ needs.release.outputs.tag_name }}
           persist-credentials: false
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
@@ -53,9 +73,6 @@ jobs:
 
       - name: Install dependencies and build
         run: npm ci
-
-      - name: Run tests
-        run: npm run test:logger
 
       - name: Preview package contents
         run: npm pack --dry-run

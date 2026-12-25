@@ -13,3 +13,5 @@ node_modules/
 dist
 .fallow
 .vscode-test
+src/index.ts
+.vscode/notes.md

@@ -17,16 +17,17 @@
         "dist"
     ],
     "scripts": {
-        "dev": "tsx src/main.ts",
         "build": "tsc",
-        "start": "node --enable-source-maps dist/main.js",
-        "typecheck:logger": "tsc -p tsconfig.logger.json",
-        "test:logger": "tsx --test test/*test.ts",
+        "dev": "tsx src/index.ts",
         "fmt": "zsh scripts/fmt.sh",
         "fmt:check": "zsh scripts/fmt.sh check",
         "fmt:output": "zsh scripts/fmt.sh file-paths",
         "prepare": "npm run build",
-        "release:manual": "npm publish --access public"
+        "release:manual": "npm publish --access public",
+        "start": "node --enable-source-maps dist/index.js",
+        "test": "tsx --test test/*test.ts",
+        "typecheck": "tsc --noEmit -p tsconfig.json",
+        "typecheck:test": "tsc -p test/tsconfig.json"
     },
     "dependencies": {
         "@js-temporal/polyfill": "0.5.1",
@@ -36,6 +37,13 @@
         "@types/node": "26.6.6",
         "tsx": "4.23.15",
         "typescript": "6.0.3"
+    },
+    "engines": {
+        "node": ">=24"
+    },
+    "publishConfig": {
+        "access": "public",
+        "registry": "https://registry.npmjs.org"
     },
     "allowScripts": {
         "esbuild@0.28.2": true,

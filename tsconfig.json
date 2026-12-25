@@ -1,27 +1,33 @@
 {
     // Visit https://aka.ms/tsconfig to read more about this file
     "compilerOptions": {
-        "rootDir": "src",
-        "outDir": "dist",
-        "module": "nodenext",
-        "target": "esnext",
-        "types": ["node"],
-        "sourceMap": true,
         "declaration": true,
         "declarationMap": true,
-        "noUncheckedIndexedAccess": true,
         "exactOptionalPropertyTypes": true,
-        "strict": true,
-        "verbatimModuleSyntax": false,
         "isolatedModules": true,
-        "noUncheckedSideEffectImports": true,
+        "module": "nodenext",
         "moduleDetection": "force",
-        "skipLibCheck": true,
         "moduleResolution": "nodenext",
-        "esModuleInterop": true,
+        "noUncheckedIndexedAccess": true,
+        "noUncheckedSideEffectImports": true,
+        "outDir": "dist",
+        // "esModuleInterop": true,
         "paths": {
-            "src/*": ["./src/*"]
-        }
+            "src/*": [
+                "./src/*"
+            ]
+        },
+        "rootDir": "src",
+        "skipLibCheck": true,
+        "sourceMap": true,
+        "strict": true,
+        "target": "esnext",
+        "types": [
+            "node"
+        ],
+        "verbatimModuleSyntax": false
     },
-    "include": ["src/**/*.ts"]
+    "include": [
+        "src/**/*.ts"
+    ]
 }
