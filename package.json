@@ -1,6 +1,6 @@
 {
     "name": "@dev-md/ts-log",
-    "version": "1.0.1",
+    "version": "1.1.0",
     "description": "A TypeScript logging utility.",
     "keywords": [],
     "homepage": "https://github.com/iLiftALot/ts-log#README",
